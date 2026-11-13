@@ -403,12 +403,13 @@ async function startServer() {
       cachedIsDemo = isDemoMode;
       cacheTime = now;
 
-      // In sasatsu mode, sanitize private details (customer notes and descriptions)
+      // In sasatsu mode, sanitize private details (customer notes, descriptions, and locations)
       const isSasatsuReq = req.query.mode === "sasatsu" || req.headers["x-sasatsu-mode"] === "true";
       const responseEvents = isSasatsuReq
         ? finalEvents.map(e => ({
             ...e,
             description: "", // strip private customer notes and descriptions
+            location: "", // strip location details
           }))
         : finalEvents;
 
@@ -422,6 +423,7 @@ async function startServer() {
           ? cachedEvents.map(e => ({
               ...e,
               description: "",
+              location: "",
             }))
           : cachedEvents;
         return res.json({ success: true, events: responseEvents, isDemo: cachedIsDemo, fromCache: true, staleError: err.message, isSasatsu: isSasatsuReq });

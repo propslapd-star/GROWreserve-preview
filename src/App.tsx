@@ -540,29 +540,22 @@ const getDemoEvents = (): CalendarEvent[] => {
 
 export default function App() {
   // Password protection state
+  type AuthRole = "admin" | "guest" | null;
   const [passwordInput, setPasswordInput] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return localStorage.getItem("app_authenticated") === "true";
   });
+  const [authRole, setAuthRole] = useState<AuthRole>(() => {
+    if (localStorage.getItem("app_authenticated") !== "true") return null;
+    return localStorage.getItem("app_auth_role") === "guest" ? "guest" : "admin";
+  });
+  const authRoleRef = useRef<AuthRole>(authRole);
+  useEffect(() => {
+    authRoleRef.current = authRole;
+  }, [authRole]);
+
   const [passwordError, setPasswordError] = useState<string | null>(null);
-
-  const handlePasswordSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (passwordInput === "wwwbiz-growcom") {
-      setIsAuthenticated(true);
-      localStorage.setItem("app_authenticated", "true");
-      setPasswordError(null);
-    } else {
-      setPasswordError("パスワードが正しくありません。");
-    }
-  };
-
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    localStorage.removeItem("app_authenticated");
-    setPasswordInput("");
-  };
 
   // Calendar Source Settings
   const [tableTitle, setTableTitle] = useState<string>("A");
@@ -597,12 +590,26 @@ export default function App() {
     return path.includes("sasatsu") || search.includes("sasatsu") || hash.includes("sasatsu");
   };
 
-  const [isSasatsuMode, setIsSasatsuMode] = useState<boolean>(() => checkIsSasatsuUrl());
-  const [restrictedNoticeVisible, setRestrictedNoticeVisible] = useState<boolean>(false);
-  const restrictedNoticeTimeoutRef = useRef<any>(null);
+  const [isSasatsuMode, setIsSasatsuMode] = useState<boolean>(() => {
+    const isGuestSession =
+      localStorage.getItem("app_authenticated") === "true" &&
+      localStorage.getItem("app_auth_role") === "guest";
+    return isGuestSession || checkIsSasatsuUrl();
+  });
+
+  useEffect(() => {
+    if (authRole === "guest" && !isSasatsuMode) {
+      setIsSasatsuMode(true);
+    }
+  }, [authRole, isSasatsuMode]);
 
   useEffect(() => {
     const handlePopState = () => {
+      if (authRoleRef.current === "guest") {
+        setIsSasatsuMode(true);
+        setSelectedEvent(null);
+        return;
+      }
       const mode = checkIsSasatsuUrl();
       setIsSasatsuMode(mode);
       if (mode) setSelectedEvent(null);
@@ -612,6 +619,9 @@ export default function App() {
   }, []);
 
   const toggleVersionMode = (sasatsu: boolean) => {
+    if (authRole === "guest" && !sasatsu) {
+      return;
+    }
     setIsSasatsuMode(sasatsu);
     setSelectedEvent(null);
     try {
@@ -621,6 +631,43 @@ export default function App() {
       // Safe fallback if history API restricted in sandboxed iframe
     }
     fetchEvents(true, sasatsu);
+  };
+
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordInput === "wwwbiz-growcom") {
+      const urlSasatsu = checkIsSasatsuUrl();
+      setIsAuthenticated(true);
+      setAuthRole("admin");
+      localStorage.setItem("app_authenticated", "true");
+      localStorage.setItem("app_auth_role", "admin");
+      setIsSasatsuMode(urlSasatsu);
+      setSelectedEvent(null);
+      setPasswordError(null);
+      fetchEvents(true, urlSasatsu);
+    } else if (passwordInput === "guestgrowreserve") {
+      setIsAuthenticated(true);
+      setAuthRole("guest");
+      localStorage.setItem("app_authenticated", "true");
+      localStorage.setItem("app_auth_role", "guest");
+      setIsSasatsuMode(true);
+      setSelectedEvent(null);
+      setEvents((prev) => prev.map((ev) => ({ ...ev, description: "", location: "" })));
+      setPasswordError(null);
+      fetchEvents(true, true);
+    } else {
+      setPasswordError("パスワードが正しくありません。");
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setAuthRole(null);
+    localStorage.removeItem("app_authenticated");
+    localStorage.removeItem("app_auth_role");
+    setSelectedEvent(null);
+    setIsSasatsuMode(checkIsSasatsuUrl());
+    setPasswordInput("");
   };
   
   // Layout Options Modal
@@ -719,7 +766,7 @@ export default function App() {
   // Fetch Google calendar events on mount & refresh
   const fetchEvents = async (force: boolean = false, sasatsuOverride?: boolean) => {
     setIsRefreshing(true);
-    const sasatsu = sasatsuOverride !== undefined ? sasatsuOverride : isSasatsuMode;
+    const sasatsu = authRoleRef.current === "guest" ? true : (sasatsuOverride !== undefined ? sasatsuOverride : isSasatsuMode);
     try {
       let fetchedEvents: CalendarEvent[] = [];
       let isDemo = false;
@@ -805,11 +852,12 @@ export default function App() {
         }
       }
 
-      // If in sasatsu mode, sanitize event descriptions to ensure private details are not accessible
+      // If in sasatsu mode, sanitize event descriptions and locations to ensure private details are not accessible
       if (sasatsu) {
         fetchedEvents = fetchedEvents.map(e => ({
           ...e,
           description: "", // strip private descriptions/notes in sasatsu mode
+          location: "", // strip location details in sasatsu mode
         }));
       }
 
@@ -820,7 +868,7 @@ export default function App() {
       console.error("Critical error inside fetchEvents flow:", err);
       setError(err.message || "予期しないエラーが発生しました。");
       const fallbackEvents = getDemoEvents();
-      setEvents(sasatsu ? fallbackEvents.map(e => ({ ...e, description: "" })) : fallbackEvents);
+      setEvents(sasatsu ? fallbackEvents.map(e => ({ ...e, description: "", location: "" })) : fallbackEvents);
       setIsDemoModeActive(true);
     } finally {
       setIsLoading(false);
@@ -1234,7 +1282,7 @@ export default function App() {
               予約スケジュール
             </h1>
             {isSasatsuMode ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs shrink-0" title="URL: /sasatsu からアクセス中。予定の詳細は非表示です。">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs shrink-0" title={authRole === "guest" ? "詳細非表示モード専用アカウントで閲覧中です。詳細画面では予定名のみ表示されます。" : "詳細非表示モードでアクセス中。詳細画面では予定名のみ表示されます。"}>
                 <Lock className="w-3 h-3 text-amber-700" />
                 <span>詳細非表示モード</span>
               </span>
@@ -1249,35 +1297,37 @@ export default function App() {
         
         {/* Sync Controls & Version Switcher */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          {/* Quick Version Mode Switcher */}
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs shadow-3xs" id="version_switcher_control">
-            <button
-              type="button"
-              onClick={() => toggleVersionMode(false)}
-              className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer select-none ${
-                !isSasatsuMode
-                  ? "bg-white text-indigo-700 shadow-2xs font-extrabold"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-              title="通常モードに切り替えます（詳細ポップアップ閲覧可能）"
-            >
-              <Eye className="w-3 h-3" />
-              <span className="hidden sm:inline">通常モード</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleVersionMode(true)}
-              className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer select-none ${
-                isSasatsuMode
-                  ? "bg-amber-500 text-white shadow-2xs font-extrabold"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-              title="詳細非表示モードに切り替えます"
-            >
-              <Lock className="w-3 h-3" />
-              <span>詳細非表示モード</span>
-            </button>
-          </div>
+          {/* Quick Version Mode Switcher (hidden for guest restricted accounts) */}
+          {authRole !== "guest" && (
+            <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs shadow-3xs" id="version_switcher_control">
+              <button
+                type="button"
+                onClick={() => toggleVersionMode(false)}
+                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer select-none ${
+                  !isSasatsuMode
+                    ? "bg-white text-indigo-700 shadow-2xs font-extrabold"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+                title="通常モードに切り替えます（詳細ポップアップ閲覧可能）"
+              >
+                <Eye className="w-3 h-3" />
+                <span className="hidden sm:inline">通常モード</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleVersionMode(true)}
+                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer select-none ${
+                  isSasatsuMode
+                    ? "bg-amber-500 text-white shadow-2xs font-extrabold"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+                title="詳細非表示モードに切り替えます"
+              >
+                <Lock className="w-3 h-3" />
+                <span>詳細非表示モード</span>
+              </button>
+            </div>
+          )}
 
           <button 
             type="button"
@@ -1362,22 +1412,26 @@ export default function App() {
                   </>
                 )}
               </span>
-              <button
-                type="button"
-                onClick={() => toggleVersionMode(!isSasatsuMode)}
-                className={`text-[9.5px] font-bold px-2 py-0.5 rounded cursor-pointer transition-all border ${
-                  isSasatsuMode
-                    ? "bg-white hover:bg-amber-100 text-amber-800 border-amber-300"
-                    : "bg-white hover:bg-indigo-100 text-indigo-700 border-indigo-200"
-                }`}
-                title="表示モードを切り替えます"
-              >
-                {isSasatsuMode ? "通常モードへ" : "詳細非表示へ"}
-              </button>
+              {authRole !== "guest" && (
+                <button
+                  type="button"
+                  onClick={() => toggleVersionMode(!isSasatsuMode)}
+                  className={`text-[9.5px] font-bold px-2 py-0.5 rounded cursor-pointer transition-all border ${
+                    isSasatsuMode
+                      ? "bg-white hover:bg-amber-100 text-amber-800 border-amber-300"
+                      : "bg-white hover:bg-indigo-100 text-indigo-700 border-indigo-200"
+                  }`}
+                  title="表示モードを切り替えます"
+                >
+                  {isSasatsuMode ? "通常モードへ" : "詳細非表示へ"}
+                </button>
+              )}
             </div>
             <p className="text-[10px] text-slate-600 leading-relaxed">
-              {isSasatsuMode ? (
-                <>URL: <code className="font-mono font-bold bg-amber-100/90 px-1 py-0.5 rounded text-[9.5px] text-amber-900">/sasatsu</code><br />予定タイルをクリックしても個人情報や補足メモ等の詳細ポップアップは開かない安全閲覧モードです。</>
+              {authRole === "guest" ? (
+                <>詳細非表示モード専用アカウントで閲覧中です。<br />詳細画面では予定名のみ表示され、時間枠・対象エリア・補足メモ等の詳細は非表示になります。</>
+              ) : isSasatsuMode ? (
+                <>URL: <code className="font-mono font-bold bg-amber-100/90 px-1 py-0.5 rounded text-[9.5px] text-amber-900">/sasatsu</code><br />詳細画面では予定名のみ表示され、時間枠・対象エリア・補足メモ等の詳細は非表示になります。</>
               ) : (
                 <>予定タイルをクリックすると、予約時間枠や補足メモ・対象エリア等の詳細を確認できます。</>
               )}
@@ -1753,25 +1807,11 @@ export default function App() {
                               <button
                                 key={`event-pill-${ev.id}`}
                                 style={pos}
-                                onClick={() => {
-                                  if (isSasatsuMode) {
-                                    setRestrictedNoticeVisible(true);
-                                    if (restrictedNoticeTimeoutRef.current) {
-                                      clearTimeout(restrictedNoticeTimeoutRef.current);
-                                    }
-                                    restrictedNoticeTimeoutRef.current = setTimeout(() => {
-                                      setRestrictedNoticeVisible(false);
-                                    }, 3500);
-                                    return;
-                                  }
-                                  setSelectedEvent(ev);
-                                }}
-                                className={`absolute h-[85%] rounded-md flex flex-row items-center px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs ${
-                                  isSasatsuMode ? "cursor-default" : "cursor-pointer"
-                                } ${styleConfig.bg} ${styleConfig.border}`}
+                                onClick={() => setSelectedEvent(ev)}
+                                className={`absolute h-[85%] rounded-md flex flex-row items-center px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs cursor-pointer ${styleConfig.bg} ${styleConfig.border}`}
                                 title={
                                   isSasatsuMode
-                                    ? `${ev.summary}（sasatsu版: 詳細非表示）`
+                                    ? `${ev.summary}（詳細非表示モード）`
                                     : (ev.description && ev.description.trim() ? `${ev.summary}: ${ev.description}` : `${ev.summary}`)
                                 }
                               >
@@ -1814,7 +1854,7 @@ export default function App() {
 
       {/* EVENT DETAILED INSPECTOR DIALOG MODAL */}
       <AnimatePresence>
-        {!isSasatsuMode && selectedEvent && (
+        {selectedEvent && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs" id="inspect_overlay">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -1827,6 +1867,12 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <CalendarIcon className="w-5 h-5 text-indigo-400" />
                   <h3 className="font-bold text-base">予約済スケジュール詳細</h3>
+                  {isSasatsuMode && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                      <Lock className="w-3 h-3" />
+                      詳細非表示モード
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1847,85 +1893,57 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                    <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-indigo-500" />
-                      日時 (時間枠)
-                    </span>
-                    <p className="font-bold text-slate-700 mt-1 whitespace-nowrap">
-                      {formatEventTimesLabel(selectedEvent.start, selectedEvent.end)}
-                    </p>
-                  </div>
+                {!isSasatsuMode && (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="flex flex-col gap-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                        <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                          日時 (時間枠)
+                        </span>
+                        <p className="font-bold text-slate-700 mt-1 whitespace-nowrap">
+                          {formatEventTimesLabel(selectedEvent.start, selectedEvent.end)}
+                        </p>
+                      </div>
 
-                  <div className="flex flex-col gap-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                    <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-indigo-500" />
-                      対象エリア (場所)
-                    </span>
-                    <p className="font-bold text-slate-700 mt-1">
-                      {selectedEvent.location || "（詳細登録なし）"}
-                    </p>
-                  </div>
-                </div>
-
-                {selectedEvent.description && (
-                  <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-3">
-                    <span className="text-[10px] font-bold text-slate-400">お問合せ・補足メモ</span>
-                    <div className="bg-slate-50 p-3.5 rounded-lg text-slate-600 font-medium whitespace-pre-line leading-relaxed max-h-40 overflow-y-auto select-text border border-slate-100">
-                      {selectedEvent.description}
+                      <div className="flex flex-col gap-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                        <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-indigo-500" />
+                          対象エリア (場所)
+                        </span>
+                        <p className="font-bold text-slate-700 mt-1">
+                          {selectedEvent.location || "（詳細登録なし）"}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                <div className="mt-2 text-[11px] text-slate-400 leading-normal flex items-start gap-1.5 pt-2 border-t border-slate-100">
-                  <Info className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
-                  <p>
-                    この予定は、Googleカレンダーと連動しているため、アプリ内で直接変更できません。予約時間の変更やキャンセルが必要な場合は、店頭スタッフまでご連絡ください。
-                  </p>
-                </div>
+                    {selectedEvent.description && (
+                      <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-3">
+                        <span className="text-[10px] font-bold text-slate-400">お問合せ・補足メモ</span>
+                        <div className="bg-slate-50 p-3.5 rounded-lg text-slate-600 font-medium whitespace-pre-line leading-relaxed max-h-40 overflow-y-auto select-text border border-slate-100">
+                          {selectedEvent.description}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-2 text-[11px] text-slate-400 leading-normal flex items-start gap-1.5 pt-2 border-t border-slate-100">
+                      <Info className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
+                      <p>
+                        この予定は、Googleカレンダーと連動しているため、アプリ内で直接変更できません。予約時間の変更やキャンセルが必要な場合は、店頭スタッフまでご連絡ください。
+                      </p>
+                    </div>
+                  </>
+                )}
 
                 <div className="flex justify-end mt-4">
                   <button
                     onClick={() => setSelectedEvent(null)}
                     className="px-5 py-2 bg-slate-900 text-white hover:bg-slate-800 font-bold hover:shadow-xs rounded-lg transition-all cursor-pointer text-xs"
                   >
-                    詳細ウィンドウを開じる
+                    詳細ウィンドウを閉じる
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
- 
-      {/* RESTRICTED NOTICE TOAST FOR SASATSU MODE */}
-      <AnimatePresence>
-        {restrictedNoticeVisible && (
-          <div className="fixed bottom-6 right-6 z-50 pointer-events-auto select-none" id="sasatsu_toast_wrapper">
-            <motion.div
-              initial={{ opacity: 0, y: 25, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 25, scale: 0.95 }}
-              className="bg-slate-900/95 text-white px-4 py-3.5 rounded-xl shadow-2xl flex items-center gap-3 border border-amber-500/50 backdrop-blur-md max-w-sm sm:max-w-md"
-            >
-              <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg shrink-0 border border-amber-500/30">
-                <Lock className="w-5 h-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-bold text-xs text-amber-300">詳細非表示モード</p>
-                <p className="text-[11px] text-slate-300 leading-tight mt-0.5">
-                  このモード（/sasatsu）では、予定の詳細・お客様メモ等の閲覧は制限されています。
-                </p>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setRestrictedNoticeVisible(false)}
-                className="p-1 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all cursor-pointer shrink-0"
-                title="閉じる"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </motion.div>
           </div>
         )}
