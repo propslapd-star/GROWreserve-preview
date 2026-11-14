@@ -149,7 +149,7 @@ const cleanDescriptionForTile = (desc: string) => {
 };
 
 // Color assignment based on event titles (Matching the user's specific region colors)
-const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean) => {
+const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean, isSasatsuMode?: boolean) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
 
@@ -192,6 +192,13 @@ const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean
     };
   }
   if (t.includes("当日以降") || t.includes("以降")) {
+    if (isSasatsuMode) {
+      return {
+        bg: "bg-[#3b82f6] text-white border-blue-600 hover:bg-[#2563eb]",
+        border: "border-2 border-blue-700 font-bold",
+        tag: "当日以降アポイント",
+      };
+    }
     return {
       bg: "bg-white text-gray-800 border-gray-300 hover:bg-slate-50",
       border: "border-2 border-slate-300 font-semibold",
@@ -221,7 +228,15 @@ const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean
     };
   }
 
-  // Fallback to White (当日以降アポイント) if no keywords met
+  // Fallback to Blue in 詳細非表示モード, White (当日以降アポイント) in normal mode
+  if (isSasatsuMode) {
+    return {
+      bg: "bg-[#3b82f6] text-white border-blue-600 hover:bg-[#2563eb]",
+      border: "border-2 border-blue-700 font-bold",
+      tag: "当日以降アポイント",
+    };
+  }
+
   return {
     bg: "bg-white text-gray-800 border-gray-200 hover:bg-slate-50",
     border: "border border-gray-350 font-semibold",
@@ -1537,7 +1552,7 @@ export default function App() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-4 h-4 bg-white border border-gray-300 rounded-sm shadow-2xs" />
+                <div className={`w-4 h-4 rounded-sm shadow-2xs border ${isSasatsuMode ? "bg-[#3b82f6] border-blue-600" : "bg-white border-gray-300"}`} />
                 <div>
                   <span className="font-bold text-slate-800 block leading-tight">当日以降アポイント</span>
                   <p className="text-[9px] text-slate-400">「当日以降」のキーワードまたはそれ以外の予定</p>
@@ -1793,7 +1808,8 @@ export default function App() {
                             const styleConfig = getEventColorStyle(
                               ev.description && ev.description.trim() ? `${ev.summary} ${ev.description}` : ev.summary,
                               ev.start,
-                              !ev.id.includes("unavail_gap_")
+                              !ev.id.includes("unavail_gap_"),
+                              isSasatsuMode
                             );
 
                             // Calculate duration in minutes to handle short visual labels gracefully

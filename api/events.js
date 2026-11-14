@@ -295,6 +295,15 @@ const getDemoEvents = () => {
       start: "2026-05-31T10:00:00+09:00",
       end: "2026-05-31T14:00:00+09:00",
       isAllDay: false
+    },
+    {
+      id: "demo_10",
+      summary: "Pご依頼分",
+      description: "Pご依頼分として登録されたアポイント枠です。（水色判定）",
+      location: "堺市",
+      start: "2026-05-31T15:00:00+09:00",
+      end: "2026-05-31T17:30:00+09:00",
+      isAllDay: false
     }
   ];
 }
@@ -306,13 +315,15 @@ export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "GET,OPTIONS,PATCH,DELETE,POST,PUT");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version"
+    "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-sasatsu-mode"
   );
 
   if (req.method === "OPTIONS") {
     res.status(200).end();
     return;
   }
+
+  const isSasatsuReq = req.query?.mode === "sasatsu" || req.headers["x-sasatsu-mode"] === "true";
 
   try {
     const calendarId = "a79cd2a8ae67693a2b41f2d2ebd6cbd225f24c2573a95c420812d483ad07edc7@group.calendar.google.com";
@@ -337,8 +348,20 @@ export default async function handler(req, res) {
       finalEvents = getDemoEvents();
     }
 
-    res.status(200).json({ success: true, events: finalEvents, isDemo: isDemoMode });
+    const responseEvents = isSasatsuReq
+      ? finalEvents.map(e => ({
+          ...e,
+          description: "",
+          location: "",
+        }))
+      : finalEvents;
+
+    res.status(200).json({ success: true, events: responseEvents, isDemo: isDemoMode, isSasatsu: isSasatsuReq });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message, events: getDemoEvents(), isDemo: true });
+    const fallback = getDemoEvents();
+    const responseEvents = isSasatsuReq
+      ? fallback.map(e => ({ ...e, description: "", location: "" }))
+      : fallback;
+    res.status(500).json({ success: false, error: err.message, events: responseEvents, isDemo: true, isSasatsu: isSasatsuReq });
   }
 }
