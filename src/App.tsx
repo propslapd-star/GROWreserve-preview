@@ -160,6 +160,14 @@ const getEventColorStyle = (
   const t = title.toLowerCase();
   const summaryNorm = (rawSummary ?? title).normalize("NFKC").replace(/[\s\u3000]+/g, " ").trim().toLowerCase();
 
+  if (norm.includes("【仮】") || t.includes("【仮】")) {
+    return {
+      bg: "bg-[#ffff33] text-black border-yellow-500 hover:bg-[#ffff1a]",
+      border: "border-2 border-yellow-500 font-bold",
+      tag: "通常アポイント",
+    };
+  }
+
   if (
     norm.includes("pご依頼分") ||
     norm.includes("pご依頼") ||
@@ -200,7 +208,7 @@ const getEventColorStyle = (
       tag: "アポイント完了済み",
     };
   }
-  if (t.includes("通常") || t.includes("【仮】") || norm.includes("【仮】")) {
+  if (t.includes("通常")) {
     return {
       bg: "bg-[#ffff33] text-black border-yellow-500 hover:bg-[#ffff1a]",
       border: "border-2 border-yellow-500 font-bold",
