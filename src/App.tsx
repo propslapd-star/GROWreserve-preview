@@ -149,9 +149,16 @@ const cleanDescriptionForTile = (desc: string) => {
 };
 
 // Color assignment based on event titles (Matching the user's specific region colors)
-const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean, isSasatsuMode?: boolean) => {
+const getEventColorStyle = (
+  title: string,
+  startISO?: string,
+  isManual?: boolean,
+  isSasatsuMode?: boolean,
+  rawSummary?: string
+) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
+  const summaryNorm = (rawSummary ?? title).normalize("NFKC").replace(/[\s\u3000]+/g, " ").trim().toLowerCase();
 
   if (
     norm.includes("pご依頼分") ||
@@ -169,6 +176,22 @@ const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean
       tag: "Pご依頼分",
     };
   }
+
+  if (summaryNorm === "吉久対応") {
+    return {
+      bg: "bg-slate-300 text-slate-800 border-slate-400 hover:bg-slate-300/90",
+      border: "border-2 border-slate-400 font-bold",
+      tag: "吉久対応",
+    };
+  }
+
+  if (norm.includes("吉久対応") || t.includes("吉久対応")) {
+    return {
+      bg: "bg-[#bae6fd] text-sky-950 border-sky-300 hover:bg-[#7dd3fc]",
+      border: "border-2 border-sky-300 font-bold",
+      tag: "吉久対応",
+    };
+  }
   
   if (t.includes("完了済み") || t.includes("完了")) {
     return {
@@ -177,7 +200,7 @@ const getEventColorStyle = (title: string, startISO?: string, isManual?: boolean
       tag: "アポイント完了済み",
     };
   }
-  if (t.includes("通常")) {
+  if (t.includes("通常") || t.includes("【仮】") || norm.includes("【仮】")) {
     return {
       bg: "bg-[#ffff33] text-black border-yellow-500 hover:bg-[#ffff1a]",
       border: "border-2 border-yellow-500 font-bold",
@@ -1520,7 +1543,7 @@ export default function App() {
           <div className="bg-slate-50 hover:bg-slate-50/80 rounded-lg p-3 text-[11px] text-slate-600 flex flex-col gap-2.5 border border-slate-100" id="legend_panel">
             <h4 className="font-bold flex items-center gap-1 text-slate-700">
               <Info className="w-3.5 h-3.5 text-indigo-500" />
-              予約予定の色分け色
+              予定の色分け
             </h4>
             <div className="flex flex-col gap-2" id="legend_list">
               <div className="flex items-center gap-2">
@@ -1528,6 +1551,16 @@ export default function App() {
                 <div>
                   <span className="font-bold text-slate-800 block leading-tight">Pご依頼分</span>
                   <p className="text-[9px] text-slate-400">「Pご依頼分」のキーワードを含む予定</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex gap-1 shrink-0">
+                  <div className="w-3 h-3 bg-[#bae6fd] border border-sky-300 rounded-xs shadow-2xs" />
+                  <div className="w-3 h-3 bg-slate-300 border border-slate-400 rounded-xs shadow-2xs" />
+                </div>
+                <div>
+                  <span className="font-bold text-slate-800 block leading-tight">吉久対応</span>
+                  <p className="text-[9px] text-slate-400">「吉久対応」を含む予定は薄い水色、文字のみは灰色</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1540,22 +1573,8 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 bg-[#ffff33] border border-yellow-500 rounded-sm shadow-2xs" />
                 <div>
-                  <span className="font-bold text-slate-800 block leading-tight">通常アポイント</span>
-                  <p className="text-[9px] text-slate-400">「通常」のキーワードを含む予定</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 bg-[#ff9900] border border-orange-500 rounded-sm shadow-2xs" />
-                <div>
-                  <span className="font-bold text-slate-800 block leading-tight">日付指定アポイント</span>
-                  <p className="text-[9px] text-slate-400">「日付指定」「前日指定」を含む予定</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className={`w-4 h-4 rounded-sm shadow-2xs border ${isSasatsuMode ? "bg-[#3b82f6] border-blue-600" : "bg-white border-gray-300"}`} />
-                <div>
-                  <span className="font-bold text-slate-800 block leading-tight">当日以降アポイント</span>
-                  <p className="text-[9px] text-slate-400">「当日以降」のキーワードまたはそれ以外の予定</p>
+                  <span className="font-bold text-slate-800 block leading-tight">通常アポイント・仮押さえ</span>
+                  <p className="text-[9px] text-slate-400">「通常」「【仮】」のキーワードを含む予定</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1809,7 +1828,8 @@ export default function App() {
                               ev.description && ev.description.trim() ? `${ev.summary} ${ev.description}` : ev.summary,
                               ev.start,
                               !ev.id.includes("unavail_gap_"),
-                              isSasatsuMode
+                              isSasatsuMode,
+                              ev.summary
                             );
 
                             // Calculate duration in minutes to handle short visual labels gracefully
@@ -1824,7 +1844,7 @@ export default function App() {
                                 key={`event-pill-${ev.id}`}
                                 style={pos}
                                 onClick={() => setSelectedEvent(ev)}
-                                className={`absolute h-[85%] rounded-md flex flex-row items-center px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs cursor-pointer ${styleConfig.bg} ${styleConfig.border}`}
+                                className={`absolute h-[85%] rounded-md flex flex-col justify-center items-start gap-[2px] sm:gap-[3px] px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs cursor-pointer ${styleConfig.bg} ${styleConfig.border}`}
                                 title={
                                   isSasatsuMode
                                     ? `${ev.summary}（詳細非表示モード）`
@@ -1832,8 +1852,8 @@ export default function App() {
                                 }
                               >
                                 {(showFullTime || showShortTime) && (
-                                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 border-r border-black/10 pr-1 sm:pr-1.5 mr-1 sm:mr-1.5 h-3.5 select-none whitespace-nowrap">
-                                    <span className="text-[7.5px] sm:text-[8.5px] font-bold opacity-90 font-mono tracking-tighter whitespace-nowrap">
+                                  <div className="w-full flex items-center justify-start gap-1 shrink-0 select-none whitespace-nowrap overflow-hidden leading-none">
+                                    <span className="text-[7.5px] sm:text-[8.5px] font-bold opacity-90 font-mono tracking-tighter whitespace-nowrap leading-none">
                                       {showFullTime ? (
                                         `${formatJSTTimeLabel(ev.start)}-${formatJSTTimeLabel(ev.end)}`
                                       ) : (
@@ -1841,13 +1861,13 @@ export default function App() {
                                       )}
                                     </span>
                                     {styleConfig.tag && showFullTime && (
-                                      <span className="text-[7px] font-extrabold scale-90 px-0.5 sm:px-1 py-[0.5px] rounded-xs bg-black/10 shrink-0 select-none whitespace-nowrap hidden xs:inline">
+                                      <span className="text-[7px] font-extrabold scale-90 origin-left px-0.5 sm:px-1 py-[0.5px] rounded-xs bg-black/10 shrink-0 select-none whitespace-nowrap hidden xs:inline leading-none">
                                         {styleConfig.tag}
                                       </span>
                                     )}
                                   </div>
                                 )}
-                                <span className="font-sans text-[9px] sm:text-[10.5px] font-black tracking-tight truncate flex-1 leading-none select-none whitespace-nowrap">
+                                <span className="w-full font-sans text-[9px] sm:text-[10.5px] font-black tracking-tight truncate leading-[1.15] select-none whitespace-nowrap text-left">
                                   {eventLabel}
                                 </span>
                               </button>
