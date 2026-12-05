@@ -148,6 +148,11 @@ const cleanDescriptionForTile = (desc: string) => {
   return cleanMarkup.replace(/\s+/g, " ").trim();
 };
 
+const normalizeSummaryText = (summary: string) =>
+  summary.normalize("NFKC").replace(/[\s\u3000]+/g, " ").trim().toLowerCase();
+
+const isYoshihisaOnlySummary = (summary: string) => normalizeSummaryText(summary) === "吉久対応";
+
 // Color assignment based on event titles (Matching the user's specific region colors)
 const getEventColorStyle = (
   title: string,
@@ -158,7 +163,7 @@ const getEventColorStyle = (
 ) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
-  const summaryNorm = (rawSummary ?? title).normalize("NFKC").replace(/[\s\u3000]+/g, " ").trim().toLowerCase();
+  const summaryNorm = normalizeSummaryText(rawSummary ?? title);
 
   if (norm.includes("【仮】") || t.includes("【仮】")) {
     return {
@@ -187,8 +192,8 @@ const getEventColorStyle = (
 
   if (summaryNorm === "吉久対応") {
     return {
-      bg: "bg-slate-300 text-slate-800 border-slate-400 hover:bg-slate-300/90",
-      border: "border-2 border-slate-400 font-bold",
+      bg: "bg-[#bbf7d0] text-emerald-950 border-emerald-300 hover:bg-[#86efac]",
+      border: "border-2 border-emerald-400 font-bold",
       tag: "吉久対応",
     };
   }
@@ -1564,11 +1569,11 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <div className="flex gap-1 shrink-0">
                   <div className="w-3 h-3 bg-[#bae6fd] border border-sky-300 rounded-xs shadow-2xs" />
-                  <div className="w-3 h-3 bg-slate-300 border border-slate-400 rounded-xs shadow-2xs" />
+                  <div className="w-3 h-3 bg-[#bbf7d0] border border-emerald-400 rounded-xs shadow-2xs" />
                 </div>
                 <div>
                   <span className="font-bold text-slate-800 block leading-tight">吉久対応</span>
-                  <p className="text-[9px] text-slate-400">「吉久対応」を含む予定は薄い水色、文字のみは灰色</p>
+                  <p className="text-[9px] text-slate-400">「吉久対応」を含む予定は薄い水色、文字のみは薄い緑色（2日以内は灰色で予約不可）</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1740,8 +1745,10 @@ export default function App() {
                 const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
                 if (diffDays <= 2) {
-                  const gaps = fillEmptySlotsWithUnavailable(day.date, dayEvents);
-                  dayEvents = [...dayEvents, ...gaps];
+                  // 2日前からは予定名が「吉久対応」のみの枠も予約不可（灰色）を優先して表示する
+                  const activeEvents = dayEvents.filter((ev) => !isYoshihisaOnlySummary(ev.summary));
+                  const gaps = fillEmptySlotsWithUnavailable(day.date, activeEvents);
+                  dayEvents = [...activeEvents, ...gaps];
                   dayEvents.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
                 }
 
