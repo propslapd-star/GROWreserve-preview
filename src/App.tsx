@@ -990,9 +990,9 @@ export default function App() {
     const month = dayDate.getMonth();
     const date = dayDate.getDate();
 
-    // Define work hours limits as Dates (10:00 to 19:00)
+    // Define work hours limits as Dates (10:00 to 20:00)
     const workStart = new Date(year, month, date, 10, 0, 0);
-    const workEnd = new Date(year, month, date, 19, 0, 0);
+    const workEnd = new Date(year, month, date, 20, 0, 0);
 
     const intervals: { start: Date; end: Date }[] = [];
     
@@ -1066,7 +1066,7 @@ export default function App() {
     return unavailableEvents;
   };
 
-  // Calculate left and width style matching 9:00 to 20:00 block
+  // Calculate left and width style matching 10:00 to 20:00 block
   const getPositionStyle = (startISO: string, endISO: string) => {
     const start = new Date(startISO);
     const end = new Date(endISO);
@@ -1075,7 +1075,7 @@ export default function App() {
     const endMin = end.getHours() * 60 + end.getMinutes();
 
     const gridStart = 10 * 60; // 10:00
-    const gridEnd = 19 * 60;  // 19:00
+    const gridEnd = 20 * 60;  // 20:00
     const totalMin = gridEnd - gridStart;
 
     const leftMin = Math.max(gridStart, Math.min(gridEnd, startMin));
@@ -1588,7 +1588,7 @@ export default function App() {
           <div className="bg-slate-100 px-3 py-1.5 sm:px-6 sm:py-2 border-b border-slate-200 flex items-center justify-between shrink-0 gap-2 select-none sticky top-0 z-20" id="header_label_year">
             <div className="flex items-center gap-2 font-semibold min-w-0">
               <span className="text-[10px] sm:text-xs text-slate-500 font-mono tracking-wide truncate">
-                <span className="hidden sm:inline">表示モード: </span>ガントチャート<span className="hidden md:inline">・スケジュールタイムライン</span> (10:00 - 19:00)
+                <span className="hidden sm:inline">表示モード: </span>ガントチャート<span className="hidden md:inline">・スケジュールタイムライン</span> (10:00 - 20:00)
               </span>
             </div>
 
@@ -1659,15 +1659,20 @@ export default function App() {
               {/* Hourly scale header labels */}
               <div className="bg-slate-50 grid grid-cols-[80px_1fr] sm:grid-cols-[95px_1fr] md:grid-cols-[140px_1fr] border-b border-slate-300 shrink-0 text-xs text-slate-600 font-bold font-mono tracking-wider items-center h-10 select-none sticky top-0 z-10" id="hourly_scale_header">
             <div className="px-1.5 sm:px-3 md:px-4 border-r border-slate-300 h-full flex items-center text-[10px] md:text-xs" id="lbl_col_date">日付</div>
-            <div className="grid grid-cols-9 h-full pl-0.5" id="lbl_col_hours">
-              {["10", "11", "12", "13", "14", "15", "16", "17", "18"].map((hour, index) => (
+            <div className="grid grid-cols-10 h-full pl-0.5" id="lbl_col_hours">
+              {["10", "11", "12", "13", "14", "15", "16", "17", "18", "19"].map((hour, index) => (
                 <div 
                   key={`scale-hour-${hour}`} 
-                  className={`px-0.5 sm:px-1 h-full flex items-center border-r border-slate-300 justify-center sm:justify-start sm:pl-[4px] relative ${index === 8 ? "border-r-0" : ""}`}
+                  className={`px-0.5 sm:px-1 h-full flex items-center border-r border-slate-300 justify-center sm:justify-start sm:pl-[4px] relative ${index === 9 ? "border-r-0" : ""}`}
                 >
-                  <span className="inline-block text-[8.5px] sm:text-[11px] font-bold text-slate-500 font-mono whitespace-nowrap tracking-tighter leading-none">
+                  <span className="inline-block text-[8px] sm:text-[10.5px] font-bold text-slate-500 font-mono whitespace-nowrap tracking-tighter leading-none">
                     {hour}:00
                   </span>
+                  {index === 9 && (
+                    <span className="hidden lg:inline-block absolute right-1 text-[10px] font-bold text-slate-400 font-mono whitespace-nowrap tracking-tighter leading-none">
+                      20:00
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -1908,11 +1913,11 @@ export default function App() {
                     <div className="relative h-full w-full select-none" id={`timeline-content-${day.dateStr}`}>
                       
                       {/* Grid underlying markers */}
-                      <div className="absolute inset-0 grid grid-cols-9 pointer-events-none h-full pl-0.5">
-                        {Array.from({ length: 9 }).map((_, index) => (
+                      <div className="absolute inset-0 grid grid-cols-10 pointer-events-none h-full pl-0.5">
+                        {Array.from({ length: 10 }).map((_, index) => (
                           <div 
                             key={`bg-hour-bar-${day.dateStr}-${index}`} 
-                            className={`border-r border-slate-200 h-full ${index === 8 ? "border-r-0" : ""}`} 
+                            className={`border-r border-slate-200 h-full ${index === 9 ? "border-r-0" : ""}`} 
                           />
                         ))}
                       </div>
