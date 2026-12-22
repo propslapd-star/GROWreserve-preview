@@ -156,7 +156,8 @@ const getEventColorStyle = (
   title: string,
   _startISO?: string,
   isManual?: boolean,
-  isSasatsuMode?: boolean
+  isSasatsuMode?: boolean,
+  lane?: "shirasuka" | "yoshihisa"
 ) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
@@ -223,6 +224,31 @@ const getEventColorStyle = (
   }
   if (t.includes("不可") || t.includes("予約不可") || t.includes("eo")) {
     if (isManual) {
+      const hasShirasuka = norm.includes("白須賀");
+      const hasYoshihisa = norm.includes("吉久");
+      const effectiveLane =
+        lane ??
+        (hasShirasuka && !hasYoshihisa
+          ? "shirasuka"
+          : hasYoshihisa && !hasShirasuka
+          ? "yoshihisa"
+          : undefined);
+
+      if (effectiveLane === "shirasuka") {
+        return {
+          bg: "bg-[#f25420] text-white border-[#c2360c] hover:bg-[#e04312]",
+          border: "border-2 border-[#c2360c] font-bold",
+          tag: "予約不可",
+        };
+      }
+      if (effectiveLane === "yoshihisa") {
+        return {
+          bg: "bg-[#ffb399] text-[#4a1206] border-[#ef7c59] hover:bg-[#ff9f80]",
+          border: "border-2 border-[#ef7c59] font-bold",
+          tag: "予約不可",
+        };
+      }
+
       return {
         bg: "bg-[#ff0000] text-white border-red-700 hover:bg-[#ff1a1a]",
         border: "border border-red-800 font-bold",
@@ -1561,13 +1587,15 @@ export default function App() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="flex gap-1 shrink-0">
-                  <div className="w-3 h-3 bg-slate-200 border border-slate-400 rounded-xs shadow-2xs" />
-                  <div className="w-3 h-3 bg-[#ff0000] border border-red-750 rounded-xs shadow-2xs" />
+                <div className="flex gap-0.5 shrink-0">
+                  <div className="w-2.5 h-3 bg-slate-200 border border-slate-400 rounded-xs shadow-2xs" title="2日以内の自動空き枠" />
+                  <div className="w-2.5 h-3 bg-[#f25420] border border-[#c2360c] rounded-xs shadow-2xs" title="白須賀の予約不可" />
+                  <div className="w-2.5 h-3 bg-[#ffb399] border border-[#ef7c59] rounded-xs shadow-2xs" title="吉久の予約不可" />
+                  <div className="w-2.5 h-3 bg-[#ff0000] border border-red-750 rounded-xs shadow-2xs" title="その他手動の予約不可" />
                 </div>
                 <div>
                   <span className="font-bold text-slate-800 block leading-tight">予約不可</span>
-                  <p className="text-[9px] text-slate-400">「不可」「予約不可」等（2日以内は灰色、手動入力は赤色で表示）</p>
+                  <p className="text-[9px] text-slate-400">2日以内は灰色、白須賀は赤みオレンジ、吉久は薄い赤みオレンジ、その他手動は赤色</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1751,14 +1779,19 @@ export default function App() {
                     )
                   : [];
 
-                const renderEventTile = (ev: CalendarEvent, keyPrefix: string) => {
+                const renderEventTile = (
+                  ev: CalendarEvent,
+                  keyPrefix: string,
+                  lane?: "shirasuka" | "yoshihisa"
+                ) => {
                   const pos = getPositionStyle(ev.start, ev.end);
                   const eventLabel = ev.summary;
                   const styleConfig = getEventColorStyle(
                     ev.description && ev.description.trim() ? `${ev.summary} ${ev.description}` : ev.summary,
                     ev.start,
                     !ev.id.includes("unavail_gap_"),
-                    isSasatsuMode
+                    isSasatsuMode,
+                    lane
                   );
 
                   const startObj = new Date(ev.start);
@@ -1802,7 +1835,11 @@ export default function App() {
                   );
                 };
 
-                const renderLaneEvents = (laneEvents: CalendarEvent[], keyPrefix: string) =>
+                const renderLaneEvents = (
+                  laneEvents: CalendarEvent[],
+                  keyPrefix: string,
+                  lane?: "shirasuka" | "yoshihisa"
+                ) =>
                   laneEvents.length === 0 ? (
                     diffDays <= 2 ? (
                       <div className="text-[10px] text-slate-400 font-medium pl-4 h-full flex items-center font-mono whitespace-nowrap italic pointer-events-none select-none">
@@ -1814,7 +1851,7 @@ export default function App() {
                       </div>
                     )
                   ) : (
-                    laneEvents.map((ev) => renderEventTile(ev, keyPrefix))
+                    laneEvents.map((ev) => renderEventTile(ev, keyPrefix, lane))
                   );
 
                 const isSelected = selectedDateStr === day.dateStr;
@@ -1926,10 +1963,10 @@ export default function App() {
                       {isSplitDay ? (
                         <div className="absolute inset-0 h-full w-full flex flex-col" id={`events-overlay-${day.dateStr}`}>
                           <div className="relative flex-1 w-full flex items-center pr-2 pl-0.5 border-b border-slate-200" id={`events-shirasuka-${day.dateStr}`}>
-                            {renderLaneEvents(shirasukaEvents, "event-pill-shirasuka")}
+                            {renderLaneEvents(shirasukaEvents, "event-pill-shirasuka", "shirasuka")}
                           </div>
                           <div className="relative flex-1 w-full flex items-center pr-2 pl-0.5" id={`events-yoshihisa-${day.dateStr}`}>
-                            {renderLaneEvents(yoshihisaEvents, "event-pill-yoshihisa")}
+                            {renderLaneEvents(yoshihisaEvents, "event-pill-yoshihisa", "yoshihisa")}
                           </div>
                         </div>
                       ) : (
