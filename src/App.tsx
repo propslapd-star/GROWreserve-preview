@@ -148,22 +148,18 @@ const cleanDescriptionForTile = (desc: string) => {
   return cleanMarkup.replace(/\s+/g, " ").trim();
 };
 
-const normalizeSummaryText = (summary: string) =>
-  summary.normalize("NFKC").replace(/[\s\u3000]+/g, " ").trim().toLowerCase();
-
-const isYoshihisaOnlySummary = (summary: string) => normalizeSummaryText(summary) === "吉久対応";
+const matchesPersonKeyword = (ev: CalendarEvent, keyword: string) =>
+  `${ev.summary || ""} ${ev.description || ""}`.normalize("NFKC").includes(keyword);
 
 // Color assignment based on event titles (Matching the user's specific region colors)
 const getEventColorStyle = (
   title: string,
-  startISO?: string,
+  _startISO?: string,
   isManual?: boolean,
-  isSasatsuMode?: boolean,
-  rawSummary?: string
+  isSasatsuMode?: boolean
 ) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
-  const summaryNorm = normalizeSummaryText(rawSummary ?? title);
 
   if (norm.includes("【仮】") || t.includes("【仮】")) {
     return {
@@ -187,22 +183,6 @@ const getEventColorStyle = (
       bg: "bg-[#38bdf8] text-slate-900 border-sky-400 hover:bg-[#0ea5e9]",
       border: "border-2 border-sky-500 font-bold",
       tag: "Pご依頼分",
-    };
-  }
-
-  if (summaryNorm === "吉久対応") {
-    return {
-      bg: "bg-[#bbf7d0] text-emerald-950 border-emerald-300 hover:bg-[#86efac]",
-      border: "border-2 border-emerald-400 font-bold",
-      tag: "吉久対応",
-    };
-  }
-
-  if (norm.includes("吉久対応") || t.includes("吉久対応")) {
-    return {
-      bg: "bg-[#bae6fd] text-sky-950 border-sky-300 hover:bg-[#7dd3fc]",
-      border: "border-2 border-sky-300 font-bold",
-      tag: "吉久対応",
     };
   }
   
@@ -1567,16 +1547,6 @@ export default function App() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="flex gap-1 shrink-0">
-                  <div className="w-3 h-3 bg-[#bae6fd] border border-sky-300 rounded-xs shadow-2xs" />
-                  <div className="w-3 h-3 bg-[#bbf7d0] border border-emerald-400 rounded-xs shadow-2xs" />
-                </div>
-                <div>
-                  <span className="font-bold text-slate-800 block leading-tight">吉久対応</span>
-                  <p className="text-[9px] text-slate-400">「吉久対応」を含む予定は薄い水色、文字のみは薄い緑色（2日以内は灰色で予約不可）</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
                 <div className="w-4 h-4 bg-[#3b82f6] border border-blue-600 rounded-sm shadow-2xs" />
                 <div>
                   <span className="font-bold text-slate-800 block leading-tight">アポイント完了済み</span>
@@ -1729,7 +1699,8 @@ export default function App() {
               </div>
             ) : (
               daysList.map((day) => {
-                let dayEvents = eventsByDay[day.dateStr] || [];
+                const rawDayEvents = eventsByDay[day.dateStr] || [];
+                const isSplitDay = day.dateStr >= "2027-01-01";
                 
                 // Block active/empty times for days within 2 days from today (including today, and onward)
                 const dDate = new Date(day.date);
@@ -1744,13 +1715,102 @@ export default function App() {
                 const diffTime = dDate.getTime() - todayRef.getTime();
                 const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-                if (diffDays <= 2) {
-                  // 2日前からは予定名が「吉久対応」のみの枠も予約不可（灰色）を優先して表示する
-                  const activeEvents = dayEvents.filter((ev) => !isYoshihisaOnlySummary(ev.summary));
-                  const gaps = fillEmptySlotsWithUnavailable(day.date, activeEvents);
-                  dayEvents = [...activeEvents, ...gaps];
-                  dayEvents.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
-                }
+                const withUnavailableGaps = (list: CalendarEvent[]) => {
+                  if (diffDays > 2) return list;
+                  const gaps = fillEmptySlotsWithUnavailable(day.date, list);
+                  return [...list, ...gaps].sort(
+                    (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()
+                  );
+                };
+
+                const dayEvents = isSplitDay ? rawDayEvents : withUnavailableGaps(rawDayEvents);
+
+                // For 2027-01-01 onward: split into two rows — 白須賀 (top) and 吉久 (bottom).
+                // Events matching neither keyword (e.g. 予約不可) are shown in both rows so nothing is hidden.
+                const shirasukaEvents = isSplitDay
+                  ? withUnavailableGaps(
+                      rawDayEvents.filter((ev) => {
+                        const hasS = matchesPersonKeyword(ev, "白須賀");
+                        const hasY = matchesPersonKeyword(ev, "吉久");
+                        return hasS || (!hasS && !hasY);
+                      })
+                    )
+                  : [];
+                const yoshihisaEvents = isSplitDay
+                  ? withUnavailableGaps(
+                      rawDayEvents.filter((ev) => {
+                        const hasS = matchesPersonKeyword(ev, "白須賀");
+                        const hasY = matchesPersonKeyword(ev, "吉久");
+                        return hasY || (!hasS && !hasY);
+                      })
+                    )
+                  : [];
+
+                const renderEventTile = (ev: CalendarEvent, keyPrefix: string) => {
+                  const pos = getPositionStyle(ev.start, ev.end);
+                  const eventLabel = ev.summary;
+                  const styleConfig = getEventColorStyle(
+                    ev.description && ev.description.trim() ? `${ev.summary} ${ev.description}` : ev.summary,
+                    ev.start,
+                    !ev.id.includes("unavail_gap_"),
+                    isSasatsuMode
+                  );
+
+                  const startObj = new Date(ev.start);
+                  const endObj = new Date(ev.end);
+                  const durationMin = (endObj.getTime() - startObj.getTime()) / 60000;
+                  const showFullTime = durationMin >= 60;
+                  const showShortTime = durationMin >= 30;
+
+                  return (
+                    <button
+                      key={`${keyPrefix}-${ev.id}`}
+                      style={pos}
+                      onClick={() => setSelectedEvent(ev)}
+                      className={`absolute h-[34px] lg:h-[41px] rounded-md flex flex-col justify-center items-start gap-[2px] sm:gap-[3px] px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs cursor-pointer ${styleConfig.bg} ${styleConfig.border}`}
+                      title={
+                        isSasatsuMode
+                          ? `${ev.summary}（詳細非表示モード）`
+                          : (ev.description && ev.description.trim() ? `${ev.summary}: ${ev.description}` : `${ev.summary}`)
+                      }
+                    >
+                      {(showFullTime || showShortTime) && (
+                        <div className="w-full flex items-center justify-start gap-1 shrink-0 select-none whitespace-nowrap overflow-hidden leading-none">
+                          <span className="text-[7.5px] sm:text-[8.5px] font-bold opacity-90 font-mono tracking-tighter whitespace-nowrap leading-none">
+                            {showFullTime ? (
+                              `${formatJSTTimeLabel(ev.start)}-${formatJSTTimeLabel(ev.end)}`
+                            ) : (
+                              `${formatJSTTimeLabel(ev.start)}`
+                            )}
+                          </span>
+                          {styleConfig.tag && showFullTime && (
+                            <span className="text-[7px] font-extrabold scale-90 origin-left px-0.5 sm:px-1 py-[0.5px] rounded-xs bg-black/10 shrink-0 select-none whitespace-nowrap hidden xs:inline leading-none">
+                              {styleConfig.tag}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <span className="w-full font-sans text-[9px] sm:text-[10.5px] font-black tracking-tight truncate leading-[1.15] select-none whitespace-nowrap text-left">
+                        {eventLabel}
+                      </span>
+                    </button>
+                  );
+                };
+
+                const renderLaneEvents = (laneEvents: CalendarEvent[], keyPrefix: string) =>
+                  laneEvents.length === 0 ? (
+                    diffDays <= 2 ? (
+                      <div className="text-[10px] text-slate-400 font-medium pl-4 h-full flex items-center font-mono whitespace-nowrap italic pointer-events-none select-none">
+                        （予約不可）
+                      </div>
+                    ) : (
+                      <div className="text-[10px] text-slate-300 font-medium pl-4 h-full flex items-center font-mono whitespace-nowrap italic pointer-events-none select-none">
+                        （訪問予定なし・予約可能）
+                      </div>
+                    )
+                  ) : (
+                    laneEvents.map((ev) => renderEventTile(ev, keyPrefix))
+                  );
 
                 const isSelected = selectedDateStr === day.dateStr;
                 const isRealToday = day.dateStr === formatJSTDateString(new Date());
@@ -1782,31 +1842,67 @@ export default function App() {
                   <div 
                     key={day.dateStr}
                     ref={(el) => { dayRowRefs.current[day.dateStr] = el; }}
-                    className={`grid grid-cols-[80px_1fr] sm:grid-cols-[95px_1fr] md:grid-cols-[140px_1fr] relative min-h-[2.5rem] lg:min-h-[3rem] transition-colors ${isSelected ? "bg-indigo-50/30 ring-1 ring-inset ring-indigo-200" : ""}`}
+                    className={`grid grid-cols-[80px_1fr] sm:grid-cols-[95px_1fr] md:grid-cols-[140px_1fr] relative ${
+                      isSplitDay ? "min-h-[7rem] lg:min-h-[8rem]" : "min-h-[3.5rem] lg:min-h-[4rem]"
+                    } transition-colors ${isSelected ? "bg-indigo-50/30 ring-1 ring-inset ring-indigo-200" : ""}`}
                     id={`day-row-${day.dateStr}`}
                   >
                     {/* Day label metadata representation column */}
-                    <div 
-                      className={`px-1 sm:px-2 py-1 flex flex-col justify-center border-r border-slate-300 h-full gap-0.5 md:flex-row md:items-center md:justify-between md:px-2.5 ${headerClass}`}
-                      id={`day-header-${day.dateStr}`}
-                    >
-                      <div className="flex items-center gap-1 sm:gap-1.5 justify-center md:justify-start select-none whitespace-nowrap">
-                        <span className={`text-[10px] sm:text-xs font-black tracking-tight shrink-0 ${textClass}`}>
-                          {day.label}
-                        </span>
-                        <span className={`text-[8.5px] sm:text-[9.5px] font-bold px-0.5 py-0.2 md:px-1 md:py-0.5 rounded-xs tracking-tight shrink-0 ${badgeClass}`}>
-                          {day.dayOfWeek}
-                        </span>
+                    {isSplitDay ? (
+                      <div
+                        className={`flex items-stretch border-r border-slate-300 h-full overflow-hidden ${headerClass}`}
+                        id={`day-header-${day.dateStr}`}
+                      >
+                        <div className="flex-1 min-w-0 px-0.5 sm:px-1.5 md:px-2 py-1 flex flex-col justify-center items-center md:items-start gap-0.5">
+                          <div className="flex items-center gap-0.5 sm:gap-1 select-none whitespace-nowrap">
+                            <span className={`text-[9.5px] sm:text-xs font-black tracking-tight shrink-0 ${textClass}`}>
+                              {day.label}
+                            </span>
+                            <span className={`text-[8px] sm:text-[9px] font-bold px-0.5 py-0.2 md:px-1 md:py-0.5 rounded-xs tracking-tight shrink-0 ${badgeClass}`}>
+                              {day.dayOfWeek}
+                            </span>
+                          </div>
+                          {day.holidayName && (
+                            <div className="flex justify-center select-none shrink-0" title={day.holidayName}>
+                              <span className="text-[7px] md:text-[8px] font-extrabold px-0.5 py-[0.5px] md:px-1 md:py-0.5 rounded-xs tracking-tighter bg-rose-100 text-red-700 border border-rose-200 text-center truncate max-w-[34px] md:max-w-[72px]">
+                                <span className="md:hidden">祝</span>
+                                <span className="hidden md:inline">{day.holidayName}</span>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="shrink-0 w-[30px] sm:w-[36px] md:w-[46px] flex flex-col border-l border-slate-200 select-none">
+                          <div className="flex-1 flex items-center justify-center border-b border-slate-200 text-[8px] sm:text-[9px] md:text-[10px] font-bold text-slate-700 bg-slate-50/70 whitespace-nowrap">
+                            白須賀
+                          </div>
+                          <div className="flex-1 flex items-center justify-center text-[8px] sm:text-[9px] md:text-[10px] font-bold text-slate-700 bg-slate-50/70 whitespace-nowrap">
+                            吉久
+                          </div>
+                        </div>
                       </div>
-                      {day.holidayName && (
-                        <div className="flex justify-center select-none shrink-0" title={day.holidayName}>
-                          <span className="text-[7.5px] md:text-[8px] font-extrabold px-0.5 py-[0.5px] md:px-1 md:py-0.5 rounded-xs tracking-tighter bg-rose-100 text-red-700 border border-rose-200 text-center truncate max-w-[32px] md:max-w-[52px]">
-                            <span className="md:hidden">祝</span>
-                            <span className="hidden md:inline">{day.holidayName}</span>
+                    ) : (
+                      <div 
+                        className={`px-1 sm:px-2 py-1 flex flex-col justify-center border-r border-slate-300 h-full gap-0.5 md:flex-row md:items-center md:justify-between md:px-2.5 ${headerClass}`}
+                        id={`day-header-${day.dateStr}`}
+                      >
+                        <div className="flex items-center gap-1 sm:gap-1.5 justify-center md:justify-start select-none whitespace-nowrap">
+                          <span className={`text-[10px] sm:text-xs font-black tracking-tight shrink-0 ${textClass}`}>
+                            {day.label}
+                          </span>
+                          <span className={`text-[8.5px] sm:text-[9.5px] font-bold px-0.5 py-0.2 md:px-1 md:py-0.5 rounded-xs tracking-tight shrink-0 ${badgeClass}`}>
+                            {day.dayOfWeek}
                           </span>
                         </div>
-                      )}
-                    </div>
+                        {day.holidayName && (
+                          <div className="flex justify-center select-none shrink-0" title={day.holidayName}>
+                            <span className="text-[7.5px] md:text-[8px] font-extrabold px-0.5 py-[0.5px] md:px-1 md:py-0.5 rounded-xs tracking-tighter bg-rose-100 text-red-700 border border-rose-200 text-center truncate max-w-[32px] md:max-w-[52px]">
+                              <span className="md:hidden">祝</span>
+                              <span className="hidden md:inline">{day.holidayName}</span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Timeline Cell */}
                     <div className="relative h-full w-full select-none" id={`timeline-content-${day.dateStr}`}>
@@ -1822,75 +1918,20 @@ export default function App() {
                       </div>
 
                       {/* Timeline Events positioned absolutely */}
-                      <div className="absolute inset-0 h-full w-full flex items-center pr-2 pl-0.5" id={`events-overlay-${day.dateStr}`}>
-                        
-                        {dayEvents.length === 0 ? (
-                          diffDays <= 2 ? (
-                            <div className="text-[10px] text-slate-400 font-medium pl-4 h-full flex items-center font-mono whitespace-nowrap italic pointer-events-none select-none">
-                              （予約不可）
-                            </div>
-                          ) : (
-                            <div className="text-[10px] text-slate-300 font-medium pl-4 h-full flex items-center font-mono whitespace-nowrap italic pointer-events-none select-none">
-                              （訪問予定なし・予約可能）
-                            </div>
-                          )
-                        ) : (
-                          dayEvents.map((ev) => {
-                            const pos = getPositionStyle(ev.start, ev.end);
-                            // Display the calendar title (summary) on the tile as requested
-                            const eventLabel = ev.summary;
-                            const styleConfig = getEventColorStyle(
-                              ev.description && ev.description.trim() ? `${ev.summary} ${ev.description}` : ev.summary,
-                              ev.start,
-                              !ev.id.includes("unavail_gap_"),
-                              isSasatsuMode,
-                              ev.summary
-                            );
-
-                            // Calculate duration in minutes to handle short visual labels gracefully
-                            const startObj = new Date(ev.start);
-                            const endObj = new Date(ev.end);
-                            const durationMin = (endObj.getTime() - startObj.getTime()) / 60000;
-                            const showFullTime = durationMin >= 60;
-                            const showShortTime = durationMin >= 30;
-
-                            return (
-                              <button
-                                key={`event-pill-${ev.id}`}
-                                style={pos}
-                                onClick={() => setSelectedEvent(ev)}
-                                className={`absolute h-[85%] rounded-md flex flex-col justify-center items-start gap-[2px] sm:gap-[3px] px-1.5 py-0 text-left overflow-hidden select-none transition-all active:scale-98 border shadow-2xs cursor-pointer ${styleConfig.bg} ${styleConfig.border}`}
-                                title={
-                                  isSasatsuMode
-                                    ? `${ev.summary}（詳細非表示モード）`
-                                    : (ev.description && ev.description.trim() ? `${ev.summary}: ${ev.description}` : `${ev.summary}`)
-                                }
-                              >
-                                {(showFullTime || showShortTime) && (
-                                  <div className="w-full flex items-center justify-start gap-1 shrink-0 select-none whitespace-nowrap overflow-hidden leading-none">
-                                    <span className="text-[7.5px] sm:text-[8.5px] font-bold opacity-90 font-mono tracking-tighter whitespace-nowrap leading-none">
-                                      {showFullTime ? (
-                                        `${formatJSTTimeLabel(ev.start)}-${formatJSTTimeLabel(ev.end)}`
-                                      ) : (
-                                        `${formatJSTTimeLabel(ev.start)}`
-                                      )}
-                                    </span>
-                                    {styleConfig.tag && showFullTime && (
-                                      <span className="text-[7px] font-extrabold scale-90 origin-left px-0.5 sm:px-1 py-[0.5px] rounded-xs bg-black/10 shrink-0 select-none whitespace-nowrap hidden xs:inline leading-none">
-                                        {styleConfig.tag}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                                <span className="w-full font-sans text-[9px] sm:text-[10.5px] font-black tracking-tight truncate leading-[1.15] select-none whitespace-nowrap text-left">
-                                  {eventLabel}
-                                </span>
-                              </button>
-                            );
-                          })
-                        )}
-
-                      </div>
+                      {isSplitDay ? (
+                        <div className="absolute inset-0 h-full w-full flex flex-col" id={`events-overlay-${day.dateStr}`}>
+                          <div className="relative flex-1 w-full flex items-center pr-2 pl-0.5 border-b border-slate-200" id={`events-shirasuka-${day.dateStr}`}>
+                            {renderLaneEvents(shirasukaEvents, "event-pill-shirasuka")}
+                          </div>
+                          <div className="relative flex-1 w-full flex items-center pr-2 pl-0.5" id={`events-yoshihisa-${day.dateStr}`}>
+                            {renderLaneEvents(yoshihisaEvents, "event-pill-yoshihisa")}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="absolute inset-0 h-full w-full flex items-center pr-2 pl-0.5" id={`events-overlay-${day.dateStr}`}>
+                          {renderLaneEvents(dayEvents, "event-pill")}
+                        </div>
+                      )}
 
                     </div>
                   </div>
