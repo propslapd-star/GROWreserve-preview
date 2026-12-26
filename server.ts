@@ -11,6 +11,30 @@ interface CalendarEvent {
   start: string; // ISO string
   end: string; // ISO string
   isAllDay: boolean;
+  isShirasuka?: boolean;
+  isYoshihisa?: boolean;
+}
+
+function sanitizeEventsForMode(events: CalendarEvent[], isSasatsuReq: boolean): CalendarEvent[] {
+  return events.map((e) => {
+    const combinedText = `${e.summary || ""} ${e.description || ""}`.normalize("NFKC");
+    const isShirasuka = combinedText.includes("白須賀");
+    const isYoshihisa = combinedText.includes("吉久");
+    if (isSasatsuReq) {
+      return {
+        ...e,
+        description: "", // strip private customer notes and descriptions
+        location: "", // strip location details
+        isShirasuka,
+        isYoshihisa,
+      };
+    }
+    return {
+      ...e,
+      isShirasuka,
+      isYoshihisa,
+    };
+  });
 }
 
 // Parse ICS date string to JavaScript Date
@@ -281,9 +305,17 @@ async function startServer() {
       // Cache-busting URL parameter direct to Google to fetch fresh state instantly
       const icsUrl = `https://calendar.google.com/calendar/ical/${encodeURIComponent(calendarId)}/public/basic.ics?nocache=${now}`;
 
-      // Return cache if valid
+      const isSasatsuReq = req.query.mode === "sasatsu" || req.headers["x-sasatsu-mode"] === "true";
+
+      // Return cache if valid (always apply mode sanitization so guest requests never receive stripped fields)
       if (!forceRefresh && cachedEvents.length > 0 && (now - cacheTime < CACHE_MS)) {
-        return res.json({ success: true, events: cachedEvents, isDemo: cachedIsDemo, fromCache: true });
+        return res.json({
+          success: true,
+          events: sanitizeEventsForMode(cachedEvents, isSasatsuReq),
+          isDemo: cachedIsDemo,
+          fromCache: true,
+          isSasatsu: isSasatsuReq,
+        });
       }
 
       console.log(`Fetching Google Calendar events from: ${icsUrl}`);
@@ -404,14 +436,8 @@ async function startServer() {
       cacheTime = now;
 
       // In sasatsu mode, sanitize private details (customer notes, descriptions, and locations)
-      const isSasatsuReq = req.query.mode === "sasatsu" || req.headers["x-sasatsu-mode"] === "true";
-      const responseEvents = isSasatsuReq
-        ? finalEvents.map(e => ({
-            ...e,
-            description: "", // strip private customer notes and descriptions
-            location: "", // strip location details
-          }))
-        : finalEvents;
+      // while preserving boolean staff lane flags derived from summary/description
+      const responseEvents = sanitizeEventsForMode(finalEvents, isSasatsuReq);
 
       res.json({ success: true, events: responseEvents, isDemo: isDemoMode, fromCache: false, isSasatsu: isSasatsuReq });
     } catch (err: any) {
@@ -419,13 +445,7 @@ async function startServer() {
       // Return stale cache if available, else error
       if (cachedEvents.length > 0) {
         const isSasatsuReq = req.query.mode === "sasatsu" || req.headers["x-sasatsu-mode"] === "true";
-        const responseEvents = isSasatsuReq
-          ? cachedEvents.map(e => ({
-              ...e,
-              description: "",
-              location: "",
-            }))
-          : cachedEvents;
+        const responseEvents = sanitizeEventsForMode(cachedEvents, isSasatsuReq);
         return res.json({ success: true, events: responseEvents, isDemo: cachedIsDemo, fromCache: true, staleError: err.message, isSasatsu: isSasatsuReq });
       }
       res.status(500).json({ success: false, error: err.message });

@@ -6,6 +6,8 @@ export interface CalendarEvent {
   start: string; // ISO String
   end: string; // ISO String
   isAllDay: boolean;
+  isShirasuka?: boolean;
+  isYoshihisa?: boolean;
 }
 
 export interface BookingSlot {

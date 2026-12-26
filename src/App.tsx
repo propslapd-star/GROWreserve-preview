@@ -148,8 +148,15 @@ const cleanDescriptionForTile = (desc: string) => {
   return cleanMarkup.replace(/\s+/g, " ").trim();
 };
 
-const matchesPersonKeyword = (ev: CalendarEvent, keyword: string) =>
-  `${ev.summary || ""} ${ev.description || ""}`.normalize("NFKC").includes(keyword);
+const matchesPersonKeyword = (ev: CalendarEvent, keyword: "白須賀" | "吉久") => {
+  if (keyword === "白須賀" && typeof ev.isShirasuka === "boolean") {
+    return ev.isShirasuka;
+  }
+  if (keyword === "吉久" && typeof ev.isYoshihisa === "boolean") {
+    return ev.isYoshihisa;
+  }
+  return `${ev.summary || ""} ${ev.description || ""}`.normalize("NFKC").includes(keyword);
+};
 
 // Color assignment based on event titles (Matching the user's specific region colors)
 const getEventColorStyle = (
@@ -157,7 +164,8 @@ const getEventColorStyle = (
   _startISO?: string,
   isManual?: boolean,
   isSasatsuMode?: boolean,
-  lane?: "shirasuka" | "yoshihisa"
+  lane?: "shirasuka" | "yoshihisa",
+  personFlags?: { isShirasuka?: boolean; isYoshihisa?: boolean }
 ) => {
   const norm = title.normalize("NFKC").toLowerCase();
   const t = title.toLowerCase();
@@ -224,8 +232,8 @@ const getEventColorStyle = (
   }
   if (t.includes("不可") || t.includes("予約不可") || t.includes("eo")) {
     if (isManual) {
-      const hasShirasuka = norm.includes("白須賀");
-      const hasYoshihisa = norm.includes("吉久");
+      const hasShirasuka = norm.includes("白須賀") || !!personFlags?.isShirasuka;
+      const hasYoshihisa = norm.includes("吉久") || !!personFlags?.isYoshihisa;
       const effectiveLane =
         lane ??
         (hasShirasuka && !hasYoshihisa
@@ -709,7 +717,15 @@ export default function App() {
       localStorage.setItem("app_auth_role", "guest");
       setIsSasatsuMode(true);
       setSelectedEvent(null);
-      setEvents((prev) => prev.map((ev) => ({ ...ev, description: "", location: "" })));
+      setEvents((prev) =>
+        prev.map((ev) => ({
+          ...ev,
+          isShirasuka: typeof ev.isShirasuka === "boolean" ? ev.isShirasuka : matchesPersonKeyword(ev, "白須賀"),
+          isYoshihisa: typeof ev.isYoshihisa === "boolean" ? ev.isYoshihisa : matchesPersonKeyword(ev, "吉久"),
+          description: "",
+          location: "",
+        }))
+      );
       setPasswordError(null);
       fetchEvents(true, true);
     } else {
@@ -910,9 +926,12 @@ export default function App() {
       }
 
       // If in sasatsu mode, sanitize event descriptions and locations to ensure private details are not accessible
+      // while preserving boolean staff lane flags so 白須賀 and 吉久 remain distinguishable
       if (sasatsu) {
-        fetchedEvents = fetchedEvents.map(e => ({
+        fetchedEvents = fetchedEvents.map((e) => ({
           ...e,
+          isShirasuka: typeof e.isShirasuka === "boolean" ? e.isShirasuka : matchesPersonKeyword(e, "白須賀"),
+          isYoshihisa: typeof e.isYoshihisa === "boolean" ? e.isYoshihisa : matchesPersonKeyword(e, "吉久"),
           description: "", // strip private descriptions/notes in sasatsu mode
           location: "", // strip location details in sasatsu mode
         }));
@@ -925,7 +944,17 @@ export default function App() {
       console.error("Critical error inside fetchEvents flow:", err);
       setError(err.message || "予期しないエラーが発生しました。");
       const fallbackEvents = getDemoEvents();
-      setEvents(sasatsu ? fallbackEvents.map(e => ({ ...e, description: "", location: "" })) : fallbackEvents);
+      setEvents(
+        sasatsu
+          ? fallbackEvents.map((e) => ({
+              ...e,
+              isShirasuka: matchesPersonKeyword(e, "白須賀"),
+              isYoshihisa: matchesPersonKeyword(e, "吉久"),
+              description: "",
+              location: "",
+            }))
+          : fallbackEvents
+      );
       setIsDemoModeActive(true);
     } finally {
       setIsLoading(false);
@@ -1791,7 +1820,8 @@ export default function App() {
                     ev.start,
                     !ev.id.includes("unavail_gap_"),
                     isSasatsuMode,
-                    lane
+                    lane,
+                    { isShirasuka: ev.isShirasuka, isYoshihisa: ev.isYoshihisa }
                   );
 
                   const startObj = new Date(ev.start);

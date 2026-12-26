@@ -348,20 +348,40 @@ export default async function handler(req, res) {
       finalEvents = getDemoEvents();
     }
 
-    const responseEvents = isSasatsuReq
-      ? finalEvents.map(e => ({
+    const sanitizeEventsForMode = (events) =>
+      events.map((e) => {
+        const combinedText = `${e.summary || ""} ${e.description || ""}`.normalize("NFKC");
+        const isShirasuka = combinedText.includes("白須賀");
+        const isYoshihisa = combinedText.includes("吉久");
+        if (isSasatsuReq) {
+          return {
+            ...e,
+            description: "",
+            location: "",
+            isShirasuka,
+            isYoshihisa,
+          };
+        }
+        return {
           ...e,
-          description: "",
-          location: "",
-        }))
-      : finalEvents;
+          isShirasuka,
+          isYoshihisa,
+        };
+      });
+
+    const responseEvents = sanitizeEventsForMode(finalEvents);
 
     res.status(200).json({ success: true, events: responseEvents, isDemo: isDemoMode, isSasatsu: isSasatsuReq });
   } catch (err) {
     const fallback = getDemoEvents();
-    const responseEvents = isSasatsuReq
-      ? fallback.map(e => ({ ...e, description: "", location: "" }))
-      : fallback;
+    const responseEvents = fallback.map((e) => {
+      const combinedText = `${e.summary || ""} ${e.description || ""}`.normalize("NFKC");
+      const isShirasuka = combinedText.includes("白須賀");
+      const isYoshihisa = combinedText.includes("吉久");
+      return isSasatsuReq
+        ? { ...e, description: "", location: "", isShirasuka, isYoshihisa }
+        : { ...e, isShirasuka, isYoshihisa };
+    });
     res.status(500).json({ success: false, error: err.message, events: responseEvents, isDemo: true, isSasatsu: isSasatsuReq });
   }
 }
